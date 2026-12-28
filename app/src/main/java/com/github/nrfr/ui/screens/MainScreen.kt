@@ -39,8 +39,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.github.nrfr.R
+import com.github.nrfr.compat.AutoApplyJob
 import com.github.nrfr.compat.CountryOverrideCoordinator
 import com.github.nrfr.data.CountryPresets
 import com.github.nrfr.manager.CarrierConfigManager
@@ -82,8 +85,14 @@ fun MainScreen(onShowAbout: () -> Unit) {
     var refreshTrigger by remember { mutableIntStateOf(0) }
     var isBusy by remember { mutableStateOf(false) }
     var lastResult by remember { mutableStateOf("") }
+    var autoApply by remember(context) {
+        mutableStateOf(CountryOverrideCoordinator.isAutoApplyEnabled(context))
+    }
+    val autoApplyRevision by AutoApplyJob.revision.collectAsState()
 
-    val simCards = remember(context, refreshTrigger) { CarrierConfigManager.getSimCards(context) }
+    val simCards = remember(context, refreshTrigger, autoApplyRevision) {
+        CarrierConfigManager.getSimCards(context)
+    }
     val selectedSim = simCards.find { it.subId == selectedSubId }
         ?: simCards.find { it.isDefaultData }
         ?: simCards.firstOrNull()
@@ -209,12 +218,43 @@ fun MainScreen(onShowAbout: () -> Unit) {
             }
 
             Text(
-                "只覆盖系统报告的 SIM 国家码，不修改 SIM 本体或运营商名称。" +
-                    "网络地区可能仍显示实际接入地区。已识别的中国运营商卡按运营商编码还原；" +
-                    "其他卡使用本应用保存的原值。",
+                "只覆盖系统报告的 SIM 国家码，不修改 SIM 本体或运营商名称。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("重启后自动应用")
+                    Text(
+                        "重启后启动 Shizuku，Nrfr 会在后台重新应用每张 SIM 上次保存成功的地区。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = autoApply,
+                    enabled = !isBusy,
+                    onCheckedChange = { enabled ->
+                        isBusy = true
+                        scope.launch {
+                            val saved = withContext(Dispatchers.IO) {
+                                CountryOverrideCoordinator.setAutoApplyEnabled(context, enabled)
+                            }
+                            if (saved) {
+                                autoApply = enabled
+                                if (enabled) AutoApplyJob.schedule(context)
+                            } else {
+                                Toast.makeText(context, "无法保存自动应用设置", Toast.LENGTH_SHORT).show()
+                            }
+                            isBusy = false
+                        }
+                    }
+                )
+            }
             if (lastResult.isNotEmpty()) {
                 Text(lastResult, style = MaterialTheme.typography.bodyMedium)
             }

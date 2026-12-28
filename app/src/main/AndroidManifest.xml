@@ -3,6 +3,7 @@
           xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
 
     <instrumentation
             android:name="com.github.nrfr.compat.CarrierConfigInstrumentation"
@@ -37,8 +38,23 @@
                 android:name="com.github.nrfr.compat.InstrumentationHostService"
                 android:exported="false"/>
 
+        <service
+                android:name=".compat.AutoApplyJob"
+                android:process=":ui"
+                android:exported="false"
+                android:permission="android.permission.BIND_JOB_SERVICE"/>
+
+        <receiver
+                android:name=".compat.AutoApplyBootReceiver"
+                android:process=":ui"
+                android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+            </intent-filter>
+        </receiver>
+
         <provider
-                android:name="rikka.shizuku.ShizukuProvider"
+                android:name=".compat.AutoApplyShizukuProvider"
                 android:authorities="${applicationId}.shizuku"
                 android:multiprocess="false"
                 android:process=":ui"

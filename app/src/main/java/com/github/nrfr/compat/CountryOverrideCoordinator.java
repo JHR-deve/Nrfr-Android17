@@ -7,6 +7,8 @@ import android.content.ServiceConnection;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.IBinder;
+import android.provider.Settings;
+import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 
@@ -16,16 +18,77 @@ import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 
 import rikka.shizuku.Shizuku;
 
 /** Serial, country-only operations with per-subscription snapshots and verified restoration. */
 public final class CountryOverrideCoordinator {
     private static final String PREFS = "country_restore_v1";
+    private static final String AUTO_APPLY = "auto_apply_after_boot";
     private static final long BIND_TIMEOUT_SECONDS = 10L;
     private static final Object OPERATION_LOCK = new Object();
 
     private CountryOverrideCoordinator() {}
+
+    public static boolean isAutoApplyEnabled(Context context) {
+        return preferences(context).getBoolean(AUTO_APPLY, false);
+    }
+
+    public static boolean setAutoApplyEnabled(Context context, boolean enabled) {
+        synchronized (OPERATION_LOCK) {
+            return preferences(context).edit().putBoolean(AUTO_APPLY, enabled).commit();
+        }
+    }
+
+    static boolean hasPendingAutoApply(Context context) {
+        SharedPreferences prefs = preferences(context);
+        int boot = bootCount(context);
+        if (boot < 0 || !prefs.getBoolean(AUTO_APPLY, false)) return false;
+        for (String key : prefs.getAll().keySet()) {
+            if (!key.startsWith("target_")) continue;
+            int savedBoot = prefs.getInt("boot_" + key.substring("target_".length()), -1);
+            if (savedBoot >= 0 && savedBoot != boot) return true;
+        }
+        return false;
+    }
+
+    static boolean reapplyAfterBoot(Context context, int subId, int slot) throws Exception {
+        synchronized (OPERATION_LOCK) {
+            SharedPreferences prefs = preferences(context);
+            int boot = bootCount(context);
+            if (boot < 0 || !prefs.getBoolean(AUTO_APPLY, false)) return false;
+            String target = prefs.getString("target_" + subId, null);
+            int savedBoot = prefs.getInt("boot_" + subId, -1);
+            if (target == null || savedBoot < 0 || savedBoot == boot
+                    || prefs.getInt("slot_" + subId, -1) != slot) return false;
+
+            String savedNumeric = prefs.getString("numeric_" + subId, null);
+            TelephonyManager phone = phoneFor(context, subId);
+            String numeric = phone.getSimOperator();
+            if (savedNumeric == null || !savedNumeric.equals(numeric)
+                    || !prefs.contains("iso_" + subId)
+                    || phone.getSimState() != TelephonyManager.SIM_STATE_READY) return false;
+
+            String country = requireIso(target);
+            if (!country.equalsIgnoreCase(phone.getSimCountryIso())) {
+                withService(context, service -> service.applyCountryIso(subId, country, numeric));
+                verifyReportedCountry(phone, country);
+            }
+            if (!prefs.edit().putInt("boot_" + subId, boot).commit()) {
+                throw new IllegalStateException("无法记录本次自动应用的结果。");
+            }
+            return true;
+        }
+    }
+
+    private static int bootCount(Context context) {
+        return Settings.Global.getInt(context.getContentResolver(), Settings.Global.BOOT_COUNT, -1);
+    }
+
+    private static SharedPreferences preferences(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    }
 
     public static boolean hasSnapshot(Context context, int subId) {
         if (!SubscriptionManager.isValidSubscriptionId(subId)) return false;
@@ -58,7 +121,6 @@ public final class CountryOverrideCoordinator {
             requireSubId(subId);
             String target = requireIso(countryIso);
             TelephonyManager phone = phoneFor(context, subId);
-            String current = requireIso(phone.getSimCountryIso());
             String numeric = requireNumeric(phone.getSimOperator());
             SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
             String originalKey = "iso_" + subId;
@@ -70,18 +132,33 @@ public final class CountryOverrideCoordinator {
             if (savedNumeric != null && !savedNumeric.equals(numeric)) {
                 throw new IllegalStateException("SIM identity changed; refusing to overwrite its restore snapshot");
             }
-            // The reported ISO may already be spoofed by this or another app. For mainland China
-            // MCCs, the unmodified operator numeric gives us the physical SIM's country instead.
-            String original = resolveRestoreIso(numeric, current);
-            if (!prefs.contains(originalKey) && !prefs.edit()
-                    .putString(originalKey, original)
-                    .putString(numericKey, numeric)
-                    .commit()) {
-                throw new IllegalStateException("Could not save the original country before writing");
+            if (!prefs.contains(originalKey)) {
+                String original = countryForNewSnapshot(numeric, phone::getSimCountryIso);
+                if (!prefs.edit()
+                        .putString(originalKey, original)
+                        .putString(numericKey, numeric)
+                        .commit()) {
+                    throw new IllegalStateException("Could not save the original country before writing");
+                }
             }
+            SubscriptionManager subscriptions = context.getSystemService(SubscriptionManager.class);
+            SubscriptionInfo subscription = subscriptions == null
+                    ? null : subscriptions.getActiveSubscriptionInfo(subId);
             String result = withService(context,
                     service -> service.applyCountryIso(subId, target, numeric));
             verifyReportedCountry(phone, target);
+            SharedPreferences.Editor remembered = prefs.edit();
+            int boot = bootCount(context);
+            if (subscription != null && subscription.getSimSlotIndex() >= 0 && boot >= 0) {
+                remembered.putString("target_" + subId, target)
+                        .putInt("slot_" + subId, subscription.getSimSlotIndex())
+                        .putInt("boot_" + subId, boot);
+            } else {
+                remembered.remove("target_" + subId).remove("slot_" + subId).remove("boot_" + subId);
+            }
+            if (!remembered.commit()) {
+                throw new IllegalStateException("国家码已生效，但无法记录重启后自动应用的设置。");
+            }
             return result;
         }
     }
@@ -114,7 +191,8 @@ public final class CountryOverrideCoordinator {
                         service -> service.restoreCountryIso(subId, target, numeric));
                 verifyReportedCountry(phone, target);
             }
-            if (!prefs.edit().remove(originalKey).remove(numericKey).commit()) {
+            if (!prefs.edit().remove(originalKey).remove(numericKey)
+                    .remove("target_" + subId).remove("slot_" + subId).remove("boot_" + subId).commit()) {
                 throw new IllegalStateException("Country was restored but local snapshot cleanup failed");
             }
             return result;
@@ -219,6 +297,17 @@ public final class CountryOverrideCoordinator {
             throw new IllegalStateException("Real SIM operator numeric is unavailable");
         }
         return numeric;
+    }
+
+    static String countryForNewSnapshot(String numeric, Supplier<String> readCountry) {
+        String knownCountry = resolveRestoreIso(numeric, null);
+        if (knownCountry != null) return knownCountry;
+
+        try {
+            return requireIso(readCountry.get());
+        } catch (IllegalArgumentException unavailable) {
+            throw new IllegalStateException("无法读取当前 SIM 国家码，无法保存用于还原的原值。", unavailable);
+        }
     }
 
     /** Only assert a physical country for MCCs verified by this compatibility build. */

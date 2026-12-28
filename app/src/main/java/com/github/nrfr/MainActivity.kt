@@ -26,6 +26,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.github.nrfr.compat.AutoApplyJob
 import com.github.nrfr.ui.screens.AboutScreen
 import com.github.nrfr.ui.screens.MainScreen
 import com.github.nrfr.ui.screens.ShizukuNotReadyScreen
@@ -44,7 +45,9 @@ class MainActivity : ComponentActivity() {
     private val shizukuPermissionListener = Shizuku.OnRequestPermissionResultListener {
         _, grantResult ->
         isShizukuReady = grantResult == PackageManager.PERMISSION_GRANTED
-        if (!isShizukuReady) {
+        if (isShizukuReady) {
+            AutoApplyJob.schedule(this)
+        } else {
             Toast.makeText(this, "需要 Shizuku 权限才能运行", Toast.LENGTH_LONG).show()
         }
     }
@@ -119,6 +122,8 @@ class MainActivity : ComponentActivity() {
             val hasPermission = Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
             if (!hasPermission) {
                 Shizuku.requestPermission(0)
+            } else {
+                AutoApplyJob.schedule(this)
             }
             hasPermission
         }

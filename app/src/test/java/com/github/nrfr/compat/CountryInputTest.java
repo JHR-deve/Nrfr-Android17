@@ -35,4 +35,18 @@ public class CountryInputTest {
         assertEquals("jp", CountryOverrideCoordinator.resolveRestoreIso("44010", "jp"));
         assertEquals(null, CountryOverrideCoordinator.resolveRestoreIso("44010", null));
     }
+
+    @Test public void knownMccCanSaveSnapshotWhenSimCountryIsUnavailable() {
+        assertEquals("cn", CountryOverrideCoordinator.countryForNewSnapshot("46002", () -> ""));
+    }
+
+    @Test public void unknownMccNeedsAReadableCountryForNewSnapshot() {
+        assertEquals("jp", CountryOverrideCoordinator.countryForNewSnapshot("44010", () -> "JP"));
+        try {
+            CountryOverrideCoordinator.countryForNewSnapshot("44010", () -> "");
+            fail("Accepted a SIM with no country to restore");
+        } catch (IllegalStateException expected) {
+            assertEquals("无法读取当前 SIM 国家码，无法保存用于还原的原值。", expected.getMessage());
+        }
+    }
 }
