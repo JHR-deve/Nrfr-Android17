@@ -13,8 +13,8 @@ android {
         applicationId = "io.github.jhrdeve.nrfr"
         minSdk = 26
         targetSdk = 34
-        versionCode = 13
-        versionName = "1.0.1-android17"
+        versionCode = 16
+        versionName = "1.0.4-android17-test"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
