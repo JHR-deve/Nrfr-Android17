@@ -18,10 +18,10 @@ Nrfr 是一款**免 Root 的 SIM 国家码修改工具**：通过 Shizuku 调整
 2. 选择需要修改的 SIM 卡，再从带国旗的列表选择目标地区；双卡需分别操作。
 3. 需要撤销本应用的设置时，使用“还原设置”。还原仅处理国家码，不清除其他工具写入的整个 CarrierConfig。
 
-正式版 APK 在本仓库的 [Releases](https://github.com/JHR-deve/Nrfr-Android17/releases) 下载。应用包名为 `io.github.jhrdeve.nrfr`，可与原版及早期 `io.github.jhrdeve.nrfrk90` 测试包并存；不同包名的数据和 Shizuku 授权不会自动迁移。桌面快速启动器 `nrfr-client` 仅保留上游源码，**尚未适配此改版，不属于本版功能**。
+正式版 APK 在本仓库的 [Releases](https://github.com/JHR-deve/Nrfr-Android17/releases) 
 
 ## 开发与来源
 
-使用 JDK 21、Android SDK 34 构建：`./gradlew :app:assembleDebug :app:testDebugUnitTest`。正式版使用独立发布密钥对非调试 APK 签名；密钥不存放在仓库。构建及验证步骤见 [发布说明](docs/RELEASING.md)，兼容性与测试范围见 [兼容性说明](docs/COMPATIBILITY.md)。
+使用 JDK 21、Android SDK 34 构建：`./gradlew :app:assembleDebug :app:testDebugUnitTest`。正式版使用独立发布密钥对非调试 APK 签名；构建及验证步骤见 [发布说明](docs/RELEASING.md)，兼容性与测试范围见 [兼容性说明](docs/COMPATIBILITY.md)。
 
 原作者：[Ackites](https://github.com/Ackites/Nrfr)；改版作者：JHR-deve。上游代码遵循 Apache-2.0，Android 17 兼容层包含来自 [SamsungRegionOverride](https://github.com/Ritel-T/SamsungRegionOverride) 的 MIT 许可代码。许可文本随 APK 一起打包，仓库详见 [LICENSE](LICENSE) 和 [NOTICE-ANDROID17.md](NOTICE-ANDROID17.md)。
